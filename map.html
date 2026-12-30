@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>LAMP検査マップ</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<style>
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:#fff;color:#2a0d1c;font:16px/1.6 "Noto Sans JP","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif}
+.w{max-width:1280px;margin:auto;padding-inline:max(16px,2.5vw)}h1,h2,h3,p{margin:0}.sub{color:#6d4f5e;font-size:14px}
+button,input,select{font:inherit;color:inherit;min-height:44px;border:1.5px solid #cdb3bf;border-radius:8px;background:#fff;padding:6px 14px}
+button{font-weight:700;cursor:pointer}button.go,.seg button[aria-pressed=true]{background:#2a0d1c;color:#fff;border-color:#2a0d1c}button:disabled{opacity:.5}
+:focus-visible{outline:3px solid #b3124f;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}.seg{display:flex;flex-wrap:wrap;gap:6px}
+header{border-bottom:1px solid #e6d3dc}header .w{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:center;justify-content:space-between;padding-block:12px}h1{font-size:24px;font-weight:900;line-height:1.3}
+#login{max-width:420px;margin:6vh auto;padding:0 16px}#login h2{font-size:28px}#login label{display:block;font-weight:700;margin:16px 0 4px}#login input{width:100%;min-height:50px}#login button{width:100%;min-height:52px;margin-top:20px}
+#l-msg{min-height:1.6em;margin-top:12px;font-weight:700;color:#b3124f;overflow-wrap:anywhere}
+#l-msg:empty{display:none}#bar{padding-block:16px 14px;justify-content:space-between}
+#fake{background:#2a0d1c;color:#ffd42e;font-weight:700;padding-block:8px}
+#field{background:#f9b4cf;padding-block:18px 22px}
+#mg{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,1fr);gap:18px 32px}@media(max-width:900px){#mg{grid-template-columns:minmax(0,1fr)}}
+#map{display:block;width:100%}#map path{stroke:#2a0d1c;stroke-width:1;vector-effect:non-scaling-stroke;cursor:pointer}#map path.on{stroke-width:3.5}#map path.new{animation:n 1s ease 4 alternate}@keyframes n{to{fill:#b3124f}}
+#map text{font-size:11px;font-weight:700;fill:#2a0d1c;text-anchor:middle;pointer-events:none}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;margin-top:8px}.key i{display:inline-block;width:18px;height:14px;border:1px solid #2a0d1c;margin-right:6px;vertical-align:-2px}
+#sum{display:flex;gap:24px;flex-wrap:wrap;margin:4px 0 14px}#sum b{display:block;font-size:40px;line-height:1.1;font-weight:900;font-variant-numeric:tabular-nums}
+#rank button{display:grid;grid-template-columns:6em 1fr 3.6em;gap:10px;align-items:center;width:100%;min-height:38px;padding:2px 6px;border-color:transparent;background:none;text-align:left;font-weight:500}#rank button[aria-pressed=true]{border-color:#2a0d1c}
+#rank i{display:block;height:15px;min-width:2px;background:#ffd42e;border:1px solid #2a0d1c}#rank span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+#list{padding-block:26px 60px}#list h2{font-size:24px}
+table{width:100%;border-collapse:collapse;margin-top:10px}th{text-align:left;font-size:14px;font-weight:500;color:#6d4f5e}th,td{padding:8px 12px 8px 0;border-bottom:1px solid #e6d3dc}
+.v{display:inline-block;min-width:88px;text-align:center;border-radius:6px;padding:1px 10px;font-weight:700;background:#d8cfd3}.v.pos{background:#ffd42e}.v.neg{background:#f9b4cf}
+@media(max-width:700px){thead{display:none}tr{display:grid;border-bottom:1px solid #e6d3dc;padding-block:8px}td{border:0;padding:2px 0;display:flex;gap:10px}td::before{content:attr(data-l);flex:0 0 6em;color:#6d4f5e;font-size:14px}}
+dialog{border:0;border-radius:14px;padding:22px;width:min(100% - 24px,860px);color:inherit}dialog::backdrop{background:#2a0d1cb3}#wv{display:block;width:100%;height:320px;margin-block:10px}#wv text{font-size:13px;fill:#2a0d1c}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<header><div class="w"><div><h1>LAMP検査マップ</h1><p class="sub">研究用の試作です。診断や公表には使えません。</p></div><div class="row" id="who" hidden><span class="sub" id="live" role="status"></span><button id="out">ログアウト</button></div></div></header>
+
+<form id="login" hidden><h2>担当者ログイン</h2><label for="mail">メールアドレス</label><input id="mail" type="email" autocomplete="username" required><label for="pass">パスワード</label><input id="pass" type="password" autocomplete="current-password" required><button class="go" id="in">ログイン</button></form>
+<p id="l-msg" class="w" role="alert"></p>
+
+<main id="app" hidden>
+<div class="w row" id="bar"><div class="seg" id="met"><button data-k="n">検査数</button><button data-k="pos">陽性数</button><button data-k="rate">陽性率</button></div>
+<div class="seg" id="per"><button data-k="7">7日間</button><button data-k="28">28日間</button><button data-k="0">すべて</button></div>
+<div class="seg" id="zoom"><button data-k="all">都全体</button><button data-k="ku">23区</button></div>
+<div class="seg"><button id="hide" aria-pressed="false">5件未満を隠す</button><button id="demo" aria-pressed="false">架空データを重ねる</button></div></div>
+<div id="fake" hidden><div class="w">架空データを重ねています。地図と集計の数字は、実際の感染状況ではありません。</div></div>
+<div id="field"><div class="w" id="mg"><div><svg id="map" role="img" aria-label="東京都の市区町村別の地図"></svg><div class="key" id="key"></div><p id="off" style="font-size:14px;margin-top:6px"></p></div>
+<div><h2 id="s-name" style="font-size:22px"></h2><div id="sum"></div><h3 id="r-t" style="font-size:16px"></h3><div id="rank"></div></div></div></div>
+<div class="w" id="list"><div class="row" style="justify-content:space-between"><h2 id="l-t"></h2><button id="allb" hidden>すべての地域を表示</button></div>
+<table><thead><tr><th>測定日時</th><th>市区町村</th><th>郵便番号</th><th>判定</th><th>立ち上がり</th><th>種類</th><th>装置</th><th></th></tr></thead><tbody id="rows"></tbody></table><p id="none" hidden style="margin-top:14px"></p>
+<p class="sub" style="margin-top:18px">一覧に出るのは、クラウドに届いた実際の測定だけです（新しい順に最大100件）。集計の検査数は陽性と陰性の合計で、判定不能は含みません。境界は国土交通省「国土数値情報（行政区域）」をスマートニュース メディア研究所が加工したデータから作成。</p></div>
+</main>
+<dialog id="dlg" aria-labelledby="d-t"><h2 id="d-t" style="font-size:22px"></h2><p id="d-s"></p><svg id="wv" role="img" aria-label="電圧の波形"></svg><div class="row"><button id="d-csv">波形をCSVで保存</button><button class="go" id="d-x">閉じる</button></div></dialog>
+
+<script src="config.js"></script><script src="tokyo-zip.js"></script><script src="tokyo-map.js"></script>
+<script type="module">
+const SDK='https://www.gstatic.com/firebasejs/13.5.0/',MAXDOC=1000,MIN=5;
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),p2=n=>String(n).padStart(2,'0');
+const MAP=window.TOKYO_MAP,NAME=Object.fromEntries(Object.entries(window.TOKYO_ZIP).map(([c,v])=>[c,v[0]])),VL={pos:'陽性',neg:'陰性',bad:'判定不能'},KIND={test3:'動作確認',full45:'本測定'};
+const fdt=d=>`${d.getFullYear()}/${p2(d.getMonth()+1)}/${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`,note=t=>$('l-msg').textContent=t;
+let recs=[],first=true,stop=null,met='n',per='7',zoom='all',sel=null,hide=false,demo=false,fresh=null;
+
+/* ---- 架空データ（28日分・毎回同じ） ---- */
+const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const c0=MAP.find(g=>g[0]==='13104'),FAKE=Object.fromEntries(MAP.map(g=>{const R=rng(+g[0]*7),w=.3+R()*4,dist=Math.hypot(g[2]-c0[2],g[3]-c0[3]);return[g[0],Array.from({length:28},(_,d)=>{const n=Math.floor(w*(.5+R())),q=.03+.3*Math.exp(-((d-9-dist/42)**2)/40);let p=0;for(let k=0;k<n;k++)if(R()<q)p++;return[n,p]})]}));
+
+/* ---- 集計 ---- */
+const since=()=>{if(per==='0')return 0;const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-per+1);return+d};
+function counts(){const o={},t0=since();for(const c in NAME)o[c]={n:0,pos:0};
+  for(const r of recs)if(+r.at>=t0&&r.verdict!=='bad'&&o[r.area]){o[r.area].n++;if(r.verdict==='pos')o[r.area].pos++}
+  if(demo)for(const c in FAKE)for(const[n,p]of FAKE[c].slice(per==='7'?-7:0)){o[c].n+=n;o[c].pos+=p}
+  for(const c in o)o[c].rate=o[c].n?o[c].pos/o[c].n:0;return o}
+const RAMP=['#fff0a6','#ffd42e','#ffb000','#ec8a00','#c26500'],CUT={n:[2,5,10,20],pos:[1,3,6,10],rate:[.05,.1,.2,.3]},UN={n:'検査数',pos:'陽性数',rate:'陽性率'};
+const fm=v=>met==='rate'?Math.round(v*100)+'%':v+'件';
+function draw(){
+  const C=counts(),shown=c=>C[c].n>0&&(!hide||C[c].n>=MIN),ku=zoom==='ku',s=$('map');
+  s.setAttribute('viewBox',ku?'628 96 378 380':'-4 -4 1008 512');s.style.aspectRatio=ku?'378/380':'1008/512';s.style.maxHeight=ku?'640px':'';
+  const G=[...MAP].sort((a,b)=>(a[0]===sel)-(b[0]===sel));
+  s.innerHTML=G.map(g=>{const c=C[g[0]],ok=shown(g[0]);return`<path data-c="${g[0]}" class="${g[0]===sel?'on ':''}${g[0]===fresh?'new':''}" d="${g[4]}" fill="${c.n===0?'#fff':ok?RAMP[CUT[met].filter(q=>c[met]>=q).length]:'#cbbfc5'}"><title>${g[1]} ${c.n===0?'データなし':ok?fm(c[met]):MIN+'件未満'}</title></path>`}).join('')+(ku?MAP.filter(g=>+g[0]<13200).map(g=>`<text x="${g[2]}" y="${g[3]+3}">${g[1]}</text>`).join(''):'');
+  const q=CUT[met],u=v=>met==='rate'?Math.round(v*100)+'%':v+'件';
+  $('key').innerHTML=RAMP.map((c,i)=>`<span><i style="background:${c}"></i>${i===0?u(q[0])+'未満':i<4?u(q[i-1])+'〜':u(q[3])+'以上'}</span>`).join('')+'<span><i style="background:#fff"></i>データなし</span>'+(hide?`<span><i style="background:#cbbfc5"></i>${MIN}件未満</span>`:'');
+  const isl=Object.keys(NAME).filter(c=>!MAP.some(g=>g[0]===c)).reduce((a,c)=>a+C[c].n,0);$('off').textContent=isl?`このほか、地図にない島しょ部で検査${isl}件。`:'';
+  const T=sel?C[sel]:Object.values(C).reduce((a,c)=>({n:a.n+c.n,pos:a.pos+c.pos}),{n:0,pos:0}),mask=sel&&T.n>0&&!shown(sel);
+  $('s-name').textContent=sel?NAME[sel]:'東京都';$('sum').innerHTML=mask?`<p>${MIN}件未満のため、数を表示しません。</p>`:`<div><b>${T.n}</b>検査数</div><div><b>${T.pos}</b>陽性数</div><div><b>${T.n?Math.round(T.pos/T.n*100)+'%':'–'}</b>陽性率</div>`;
+  const top=Object.keys(NAME).filter(c=>shown(c)&&C[c][met]>0).sort((a,b)=>C[b][met]-C[a][met]||C[b].n-C[a].n).slice(0,8),mx=top.length?C[top[0]][met]:1;
+  $('r-t').textContent=top.length?`${UN[met]}が多い順`.replace('率が多い','率が高い'):'この条件で表示できる地域はありません';
+  $('rank').innerHTML=top.map(c=>`<button data-c="${c}" aria-pressed="${c===sel}"><span>${NAME[c]}</span><i style="width:${C[c][met]/mx*100}%"></i><span>${fm(C[c][met])}</span></button>`).join('');
+  $('fake').hidden=!demo;for(const[i,v]of[['met',met],['per',per],['zoom',zoom]])for(const b of $(i).children)b.setAttribute('aria-pressed',b.dataset.k===v);$('hide').setAttribute('aria-pressed',hide);$('demo').setAttribute('aria-pressed',demo);
+  const t0=since(),L=recs.filter(r=>+r.at>=t0&&(!sel||r.area===sel));
+  $('l-t').textContent=`${sel?NAME[sel]+'の':''}測定結果 ${L.length}件`;$('allb').hidden=!sel;$('none').hidden=!!L.length;$('none').textContent='この期間に届いた測定はありません。';
+  $('rows').innerHTML=L.slice(0,100).map(r=>`<tr><td data-l="測定日時">${fdt(r.at)}</td><td data-l="市区町村">${esc(NAME[r.area]||r.area)}</td><td data-l="郵便番号">${esc(String(r.zip).replace(/^(\d{3})/,'$1-'))}</td><td data-l="判定"><span class="v ${r.verdict==='pos'||r.verdict==='neg'?r.verdict:''}">${esc(VL[r.verdict]||r.verdict)}</span></td><td data-l="立ち上がり">${r.tt==null?'–':(+r.tt).toFixed(1)+' 分'}</td><td data-l="種類">${esc(KIND[r.mode]||r.mode)}</td><td data-l="装置">${esc(r.device)}</td><td><button data-id="${esc(r.id)}">波形</button></td></tr>`).join('')}
+
+/* ---- 波形 ---- */
+let cur=null;
+function wave(){if(!cur||!$('dlg').open)return;const s=$('wv'),W=s.clientWidth,H=s.clientHeight,L=38,R=16,T=10,B=40,P=String(cur.wave).split('\n').map(l=>l.split(',').map(Number)).filter(a=>a.length===2&&a.every(isFinite));
+  let c={};try{c=JSON.parse(cur.rule)}catch{}const xm=Math.max(1,(+c.cut||0)*60,P.length?P[P.length-1][0]:0),x=t=>L+t/xm*(W-L-R),y=v=>T+(3.5-v)/3.5*(H-T-B);let o='';
+  if(isFinite(c.b0)&&isFinite(c.b1))o+=`<rect x="${x(c.b0*60)}" y="${T}" width="${Math.max(0,x(c.b1*60)-x(c.b0*60))}" height="${H-T-B}" fill="#f9b4cf" opacity=".5"/>`;
+  for(let v=0;v<=3;v++)o+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#2a0d1c" opacity=".16"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${v}</text>`;
+  const st=[30,60,300,600,900].find(q=>xm/q<=7)||1800;for(let t=0;t<=xm;t+=st)o+=`<text x="${x(t)}" y="${H-B+18}" text-anchor="middle">${+(t/60).toFixed(1)}</text>`;o+=`<text x="${W-R}" y="${H-3}" text-anchor="end">経過時間（分）／縦軸は電圧（V）</text>`;
+  let d='';P.forEach((p,i)=>d+=(i&&p[0]-P[i-1][0]<7?'L':'M')+x(p[0]).toFixed(1)+' '+y(p[1]).toFixed(1));o+=`<path d="${d}" fill="none" stroke="#2a0d1c" stroke-width="3" stroke-linejoin="round"/>`;
+  if(cur.tt!=null)o+=`<line x1="${x(cur.tt*60)}" x2="${x(cur.tt*60)}" y1="${T}" y2="${H-B}" stroke="#b3124f" stroke-width="2.5"/>`;s.innerHTML=o}
+$('rows').onclick=e=>{const id=e.target.closest('button')?.dataset.id;cur=recs.find(r=>r.id===id);if(!cur)return;$('d-t').textContent=`${VL[cur.verdict]||cur.verdict}　${NAME[cur.area]||cur.area}`;$('d-s').textContent=`${fdt(cur.at)}　${cur.device}　${cur.tt==null?'':'立ち上がり '+(+cur.tt).toFixed(1)+' 分（赤い線）'}`;$('dlg').showModal();wave()};
+$('d-x').onclick=()=>$('dlg').close();addEventListener('resize',wave);
+$('d-csv').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['elapsed_s,voltage_V\r\n'+String(cur.wave).replace(/\n/g,'\r\n')],{type:'text/csv'}));const d=cur.at;a.download=`lamp_${d.getFullYear()}${p2(d.getMonth()+1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+
+/* ---- 操作 ---- */
+const seg=(i,f)=>$(i).onclick=e=>{const k=e.target.dataset.k;if(k){f(k);draw()}};seg('met',k=>met=k);seg('per',k=>per=k);seg('zoom',k=>zoom=k);
+$('hide').onclick=()=>{hide=!hide;draw()};$('demo').onclick=()=>{demo=!demo;draw()};
+const pick=e=>{const c=e.target.closest('[data-c]')?.dataset.c;if(c){sel=sel===c?null:c;draw()}};$('map').onclick=pick;$('rank').onclick=pick;$('allb').onclick=()=>{sel=null;draw()};
+
+/* ---- ログインと受信 ---- */
+const view=v=>{$('login').hidden=v!=='login';$('app').hidden=$('who').hidden=v!=='app'};
+const conf=window.FIREBASE_CONFIG||{};
+async function boot(){
+  if(!conf.apiKey||!conf.projectId)return note('config.jsにFirebaseの設定が入っていません。');
+  note('準備しています。');let A,U,F;
+  try{[A,U,F]=await Promise.all(['app','auth','firestore'].map(n=>import(`${SDK}firebase-${n}.js`)))}catch(e){console.error(e);return note('Firebaseを読み込めませんでした。通信を確認して、ページを開き直してください。')}
+  note('');const app=A.initializeApp(conf,'lamp-map'),auth=U.getAuth(app),db=F.getFirestore(app);   // アプリ1のログインと混ざらないよう別名にする
+  $('login').onsubmit=async e=>{e.preventDefault();$('in').disabled=true;note('');
+    try{await U.signInWithEmailAndPassword(auth,$('mail').value.trim(),$('pass').value);$('pass').value=''}
+    catch(e){const c=String(e.code);console.error(e);note(/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(c)?'メールアドレスかパスワードが違います。':/operation-not-allowed|configuration-not-found/.test(c)?'Firebaseで「メール／パスワード」のログインが有効になっていません。':/too-many/.test(c)?'失敗が続いたため、一時的に止められています。しばらく待ってください。':'ログインできませんでした。通信を確認してください。')}
+    $('in').disabled=false};
+  $('out').onclick=()=>U.signOut(auth);
+  U.onAuthStateChanged(auth,u=>{stop?.();stop=null;recs=[];first=true;fresh=null;sel=null;$('rows').innerHTML='';if($('dlg').open)$('dlg').close();if(!u)return view('login');
+    view('none');note('結果を読み込んでいます。');
+    stop=F.onSnapshot(F.query(F.collection(db,'results'),F.orderBy('at','desc'),F.limit(MAXDOC)),q=>{
+      const add=first?[]:q.docChanges().filter(c=>c.type==='added').map(c=>c.doc.data());
+      recs=q.docs.map(d=>{const v=d.data();return{...v,id:d.id,at:v.at.toDate()}});
+      note('');view('app');const now=new Date(),off=q.metadata.fromCache;
+      if(add.length){const r=add[0];fresh=r.area;$('live').textContent=`${p2(now.getHours())}:${p2(now.getMinutes())} 新しい結果：${NAME[r.area]||r.area} ${VL[r.verdict]||''}`}
+      else if(first)$('live').textContent=off?'通信を待っています。':'クラウドと接続中。新しい結果は自動で出ます。';
+      if(!off)first=false;draw();fresh=null},
+    e=>{console.error(e);view('login');note(String(e.code).includes('permission-denied')?`ログインはできましたが、閲覧の許可がありません。Firestoreのルールに、このUIDを貼ってください： ${u.uid}`:'結果を読み込めませんでした。通信を確認して、もう一度ログインしてください。');U.signOut(auth)})})}
+boot();
+</script></body></html>
