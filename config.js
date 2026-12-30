@@ -1,8 +1,8 @@
-// Firebaseの設定。Firebaseの画面に出る値を " " の中へ貼り付けてください。
-// このファイルだけ書き換えれば、index.html は触らなくて大丈夫です。
+
+// Firebaseの設定（プロジェクト: tmu-lamp）
 window.FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  appId: ""
+  apiKey: "AIzaSyACacSkxi96EJ-xT91YT3BVSv9JcEsgAy8",
+  authDomain: "tmu-lamp.firebaseapp.com",
+  projectId: "tmu-lamp",
+  appId: "1:121453278633:web:713918222ca01d5e7980b8"
 };
