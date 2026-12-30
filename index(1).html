@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>LAMP検査アプリ</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<style>
+*{box-sizing:border-box}
+html,body{height:100%}[hidden]{display:none!important}
+body{margin:0;display:flex;flex-direction:column;background:#fff;color:#2a0d1c;font:17px/1.6 "Noto Sans JP","Hiragino Sans","Yu Gothic UI",sans-serif}
+header{padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px}h1{margin:0;font-size:20px;line-height:1.3}header p{margin:0;font-size:14px;color:#6d4f5e}
+main{flex:1;min-height:360px;display:flex;flex-direction:column;background:#f9b4cf;padding:14px 18px 8px;transition:background .5s}main.pos{background:#ffd42e}main.bad{background:#d8cfd3}
+#big{font-size:clamp(52px,17vw,88px);font-weight:900;line-height:1.1;font-variant-numeric:tabular-nums}
+#sub{margin:2px 0 8px;font-weight:500;min-height:1.6em}
+#figs{display:flex;gap:26px}#figs div{font-size:14px;line-height:1.35}#figs b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+#chart{flex:1;width:100%;min-height:180px;margin-top:8px}#chart text{font-size:13px;fill:#2a0d1c}
+footer{padding:12px 18px 16px}#msg{margin:0;min-height:3.2em;font-weight:500}
+#cloud{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 12px;font-size:15px;color:#6d4f5e}
+button{border:0;border-radius:10px;background:#2a0d1c;color:#fff;font-family:inherit;font-size:18px;font-weight:700;min-height:56px;padding:8px 16px}
+footer>button{width:100%}button.sec{background:#fff;color:#2a0d1c;border:2px solid #2a0d1c;margin-top:10px}button.sm{min-height:44px;font-size:15px;flex:none;margin:0}
+button:disabled{opacity:.5}:focus-visible{outline:3px solid #b3124f;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){main{transition:none}}
+dialog{border:0;border-radius:14px;padding:22px 20px;width:min(100% - 28px,440px);color:#2a0d1c}dialog::backdrop{background:#2a0d1cb3}
+dialog h2{margin:0 0 6px;font-size:22px}dialog label{display:block;font-weight:700;margin-top:14px}dialog p{margin:6px 0;font-size:15px}
+input,select{width:100%;min-height:52px;font:inherit;font-size:20px;border:2px solid #2a0d1c;border-radius:8px;padding:6px 12px;background:#fff;color:inherit}
+#z-msg{min-height:1.6em;font-weight:700}#s-ok{width:100%;margin-top:14px}
+</style></head><body>
+<header><div><h1>LAMP検査アプリ</h1><p>研究用の試作です。診断には使えません。</p></div><button class="sec sm" id="set">設定</button></header>
+<main id="pane"><div id="big" aria-live="polite">–</div><p id="sub">装置とつながっていません</p>
+<div id="figs" hidden><div><b id="f-v">–</b>電圧</div><div><b id="f-t">–</b>経過時間</div><div><b id="f-tt">–</b>立ち上がり</div></div>
+<svg id="chart" role="img" aria-label="電圧の時系列グラフ"></svg></main>
+<footer><p id="msg" role="status"></p><div id="cloud"><span id="c-msg"></span><button class="sec sm" id="resend" hidden>送り直す</button></div>
+<button id="btn">装置とつなぐ</button><button class="sec" id="btn2" hidden></button></footer>
+
+<dialog id="dlg"><form method="dialog" id="form"><h2>設定</h2>
+<label for="zip">郵便番号（7桁）</label><input id="zip" inputmode="numeric" autocomplete="postal-code" maxlength="8" placeholder="例 1920364"><p id="z-msg" role="status"></p>
+<label for="mode">測定の種類</label><select id="mode"><option value="test3">動作確認（3分）</option><option value="full45">本測定（45分）</option></select>
+<p>測定が終わると、装置番号、測定日時、郵便番号、市区町村、判定、立ち上がり時間、波形をクラウドへ送ります。氏名や電話番号は送りません。</p>
+<button id="s-ok">この内容で登録する</button></form></dialog>
+
+<script src="config.js"></script><script src="tokyo-zip.js"></script>
+<script>
+{
+/* ================= 決めごと ================= */
+// ESP32のスケッチと同じ値にすること
+const SERVICE='7a1e0001-5c3b-4d8a-9f26-1b6c0e4d2a10',VOLT='7a1e0002-5c3b-4d8a-9f26-1b6c0e4d2a10';
+const STEP=2;   // 装置の測定間隔（秒）
+// 判定条件（すべて仮の値）b0-b1:ベースライン区間(分) k:標準偏差の倍数 dv:しきい値の下限(mV) hold:連続点数 cut:測定時間(分)
+const RULE={test3:{b0:.1,b1:.5,k:10,dv:100,hold:3,cut:3},full45:{b0:2,b1:6,k:10,dv:100,hold:5,cut:45}};
+const LABEL={run:'測定中',pos:'陽性',neg:'陰性',bad:'判定不能',stop:'途中終了'};
+const SDK='https://www.gstatic.com/firebasejs/13.5.0/';
+
+const $=i=>document.getElementById(i),say=t=>$('msg').textContent=t;
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}};
+const clock=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+let home=store.get('lamp1.home',null),queue=store.get('lamp1.queue',[]);if(!Array.isArray(queue))queue=[];
+let dev=null,ch=null,on=false,want=false,lastT=-1,lock=null;
+let mon=[],run=null;   // mon:測定前の様子見の点  run:測定1回分。点は [経過秒, 電圧V]
+
+/* ================= 判定 ================= */
+function judge(P,c,done){
+  const r={v:done?'stop':'run',tt:null,mean:null,thr:null,sg:0,why:''},last=P.length?P[P.length-1][0]/60:0;
+  if(last<c.b1){r.why=done?'ベースラインを取り終える前に終わりました。':'ベースラインを測っています。';return r}
+  const b=P.filter(p=>p[0]/60>=c.b0&&p[0]/60<=c.b1).map(p=>p[1]),bad=w=>{r.v='bad';r.why=w;return r};
+  if(b.length<5)return bad('ベースラインのデータが足りません。');
+  const mean=b.reduce((a,x)=>a+x,0)/b.length,sd=Math.sqrt(b.reduce((a,x)=>a+(x-mean)**2,0)/(b.length-1));
+  if(mean<.02||mean>3.25)return bad('電圧が測定範囲の端にあります。センサーの接続を確認してください。');
+  if(sd>.03)return bad('ベースラインが不安定です。');
+  r.mean=mean;r.thr=Math.max(c.k*sd,c.dv/1000);let n=0,sg=0,i0=0;
+  for(let i=1;i<P.length;i++){const t=P[i][0]/60;if(t<=c.b1)continue;if(t>c.cut+.001)break;
+    const d=P[i][1]-mean,s=Math.abs(d)>r.thr?Math.sign(d):0;
+    if(s){if(s!==sg){n=0;i0=i}sg=s;n++}else{n=0;sg=0}
+    if(n>=c.hold){const a=P[i0-1],z=P[i0],da=Math.abs(a[1]-mean),dz=Math.abs(z[1]-mean);
+      r.tt=(dz>da&&da<r.thr?a[0]+(z[0]-a[0])*(r.thr-da)/(dz-da):z[0])/60;r.v='pos';r.sg=sg;r.why='信号がしきい値を超えました。';return r}}
+  if(last>=c.cut-.05){if(P.length<.8*c.cut*60/STEP)return bad('受信の抜けが多く、陰性と判定できません。');r.v='neg';r.why='測定時間の終わりまで、しきい値を超えませんでした。'}
+  else r.why=done?'最後まで測っていないため、陰性とは判定しません。':'しきい値を超えるか見ています。';
+  return r}
+
+/* ================= 画面 ================= */
+function draw(){
+  const s=$('chart'),W=s.clientWidth,H=s.clientHeight,L=34,R=20,T=10,B=26;if(!W)return;
+  const P=run?run.pts:mon.map(p=>[p[0]-mon[0][0],p[1]]),j=run?.j,xm=run?run.c.cut*60:Math.max(60,P.length?P[P.length-1][0]:0),x=t=>L+t/xm*(W-L-R),y=v=>T+(3.5-v)/3.5*(H-T-B);
+  let o='';if(run)o+=`<rect x="${x(run.c.b0*60)}" y="${T}" width="${x(run.c.b1*60)-x(run.c.b0*60)}" height="${H-T-B}" fill="#fff" opacity=".45"/>`;
+  for(let v=0;v<=3;v++)o+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#2a0d1c" opacity=".18"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${v}</text>`;
+  const st=[15,30,60,120,300,600,900].find(q=>xm/q<=5)||900;for(let t=0;t<=xm;t+=st)o+=`<text x="${x(t)}" y="${H-6}" text-anchor="middle">${clock(t)}</text>`;
+  if(j?.thr)for(const g of j.sg?[j.sg]:[1,-1])o+=`<line x1="${x(run.c.b1*60)}" x2="${W-R}" y1="${y(j.mean+g*j.thr)}" y2="${y(j.mean+g*j.thr)}" stroke="#2a0d1c" stroke-width="1.5" stroke-dasharray="6 5"/>`;
+  let d='';P.forEach((p,i)=>{d+=(i&&p[0]-P[i-1][0]<7?'L':'M')+x(p[0]).toFixed(1)+' '+y(p[1]).toFixed(1)});
+  o+=`<path d="${d}" fill="none" stroke="#2a0d1c" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const e=j?.tt!=null?[j.tt*60,j.mean+j.sg*j.thr]:P[P.length-1];if(e)o+=`<circle cx="${x(e[0])}" cy="${y(e[1])}" r="6" fill="#b3124f" stroke="#fff" stroke-width="2"/>`;
+  s.innerHTML=o}
+function show(){
+  const P=run?run.pts:mon,l=P[P.length-1],v=run?.j.v,name=dev?.name||'装置';
+  $('pane').className=v==='pos'?'pos':v==='bad'?'bad':'';
+  const big=run?LABEL[v]:l&&on?l[1].toFixed(3)+' V':'–';if($('big').textContent!==big)$('big').textContent=big;
+  $('sub').textContent=run?run.j.why:on?`${name} とつながっています`:'装置とつながっていません';
+  $('figs').hidden=!run;if(run){$('f-v').textContent=l?l[1].toFixed(3)+' V':'–';$('f-t').textContent=clock(l?l[0]:0);$('f-tt').textContent=run.j.tt==null?'–':run.j.tt.toFixed(1)+' 分'}
+  const going=run?.going;$('set').disabled=!!going;$('btn').hidden=!!going;$('btn').textContent=on?(run?'新しく測定する':'測定を始める'):'装置とつなぐ';
+  $('btn2').hidden=!going&&!on;if(!armed)$('btn2').textContent=going?'途中で止める':'接続を切る';draw()}
+
+/* ================= 測定 ================= */
+function begin(){
+  if(!home)return openSet();
+  if(!queue.length)status('');
+  run={id:crypto.randomUUID?.()||'r'+Date.now()+Math.random().toString(36).slice(2),at:Date.now(),t0:null,pts:[],mode:home.mode,c:RULE[home.mode],going:true};
+  run.j=judge([],run.c,false);say(run.mode==='test3'?'最初の30秒は、可変抵抗に触らず待ってください。':'測定しています。画面はつけたままにしてください。');show()}
+function finish(note){
+  run.going=false;disarm();run.j=judge(run.pts,run.c,true);const j=run.j;show();
+  if(j.v==='stop')return say((note||'測定を止めました。')+'途中終了の結果は送りません。');
+  say(note||'測定が終わりました。');
+  queue.push({id:run.id,at:run.at,device:dev.name,zip:home.zip,area:home.area,mode:run.mode,verdict:j.v,tt:j.tt==null?null:+j.tt.toFixed(2),rule:JSON.stringify(run.c),wave:run.pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(4)).join('\n')});
+  if(!store.set('lamp1.queue',queue))say('結果をスマホに保存できませんでした。送信が終わるまで画面を閉じないでください。');flush()}
+function receive(e){
+  const a=new TextDecoder().decode(e.target.value).trim().split(',');
+  if(a[0]==='ERR')return say('装置の中のADS1015が見つかりません。配線を確認してください。');
+  const t=+a[0],v=+a[1];if(a.length!==2||!isFinite(t)||!isFinite(v))return;
+  if(t<lastT){lastT=t;mon=[];if(run?.going)return finish('装置が再起動したため、測定を終えました。')}
+  lastT=t;
+  if(run?.going){run.t0??=t;run.pts.push([+(t-run.t0).toFixed(1),v]);run.j=judge(run.pts,run.c,false);if(t-run.t0>=run.c.cut*60)return finish();
+    if(run.pts.length===Math.ceil(run.c.b1*60/STEP)+2&&run.mode==='test3'&&run.j.v==='run')say('可変抵抗を回すと陽性、回さなければ陰性になります。');show()}
+  else if(!run){mon.push([t,v]);if(mon.length>60)mon.shift();show()}}
+
+/* ================= Bluetooth ================= */
+async function awake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
+async function open(){
+  const g=await dev.gatt.connect(),s=await g.getPrimaryService(SERVICE);ch=await s.getCharacteristic(VOLT);
+  ch.addEventListener('characteristicvaluechanged',receive);await ch.startNotifications();on=true;$('btn').disabled=false;awake();show()}
+function closed(m){on=false;mon=[];lastT=-1;$('btn').disabled=false;lock?.release?.().catch(()=>{});lock=null;if(run?.going)finish(m);else say(m);show()}
+async function lost(){
+  on=false;ch?.removeEventListener('characteristicvaluechanged',receive);
+  if(!want)return closed('接続を切りました。');
+  $('btn').disabled=true;show();
+  for(let i=1;i<=10;i++){say(`接続が切れました。つなぎ直しています（${i}/10回目）。`);await new Promise(r=>setTimeout(r,1500));if(!want)return closed('接続を切りました。');try{await open();say('つなぎ直しました。');return}catch{}}
+  want=false;closed('装置とつなぎ直せませんでした。')}
+async function connect(){
+  if(!navigator.bluetooth)return say('このブラウザではBluetoothを使えません。AndroidのChromeで、httpsから始まるアドレスを開いてください。');
+  let d;try{d=await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE]}]})}
+  catch(e){return say(e.name==='NotFoundError'?'装置が選ばれませんでした。一覧に出ないときは、スマホのBluetoothと位置情報がオンか、装置の電源が入っているかを確認してください。':'Bluetoothを使えません。スマホのBluetoothと、Chromeへの「付近のデバイス」の許可を確認してください。')}
+  if(d!==dev){d.addEventListener('gattserverdisconnected',()=>{if(on)lost()});dev=d}
+  run=null;mon=[];lastT=-1;$('btn').disabled=true;say('接続しています。');want=true;
+  try{await open();say('準備ができたら「測定を始める」を押してください。')}catch{want=false;try{dev.gatt.disconnect()}catch{}closed('接続できませんでした。装置の電源を入れ直して、もう一度お試しください。')}}
+
+let armed=0;function disarm(){clearTimeout(armed);armed=0}
+$('btn').onclick=()=>on?begin():connect();
+$('btn2').onclick=()=>{
+  if(!run?.going){want=false;dev.gatt.disconnect();return}
+  if(armed){finish('測定を止めました。');return}
+  $('btn2').textContent='もう一度押すと止まります';armed=setTimeout(()=>{armed=0;show()},4000)};
+document.addEventListener('visibilitychange',()=>{if(on&&document.visibilityState==='visible')awake()});
+addEventListener('beforeunload',e=>{if(run?.going)e.preventDefault()});
+
+/* ================= クラウドへ送る ================= */
+let fb=null,busy=false;const conf=window.FIREBASE_CONFIG||{},ready=conf.apiKey&&conf.projectId;
+const late=(p,ms)=>Promise.race([p,new Promise((_,n)=>setTimeout(()=>n({code:'timeout'}),ms))]);
+async function cloud(){
+  if(fb)return fb;const[a,u,f]=await Promise.all(['app','auth','firestore-lite'].map(n=>import(`${SDK}firebase-${n}.js`)));
+  const app=a.getApps()[0]||a.initializeApp(conf),auth=u.getAuth(app);await auth.authStateReady();if(!auth.currentUser)await u.signInAnonymously(auth);
+  return fb={f,db:f.getFirestore(app)}}
+function reason(e){const c=String(e?.code||'');
+  if(c.includes('permission-denied'))return'クラウドに断られました。Firestoreのルールを確認してください。';
+  if(/admin-restricted|operation-not-allowed|configuration-not-found/.test(c))return'Firebaseで匿名ログインが有効になっていません。';
+  if(/api-key|invalid-api/.test(c))return'config.jsのapiKeyが正しくありません。';
+  if(c.includes('not-found'))return'Firestoreのデータベースが見つかりません。';
+  return'通信できませんでした。電波のある場所で送り直してください。'}
+function status(t){$('c-msg').textContent=t;$('resend').hidden=!queue.length||busy||!ready}
+async function flush(){
+  if(busy)return;if(!queue.length)return status('');
+  if(!ready)return status(`未送信 ${queue.length}件。クラウドの設定がまだです。`);
+  busy=true;status('クラウドへ送っています。');let err=null,n=0;
+  try{const{f,db}=await late(cloud(),25000);
+    for(const r of[...queue]){const{id,at,...d}=r;
+      try{await late(f.setDoc(f.doc(db,'results',id),{ver:1,...d,at:f.Timestamp.fromMillis(at),receivedAt:f.serverTimestamp()}),25000);
+        queue=queue.filter(q=>q.id!==id);store.set('lamp1.queue',queue);n++}catch(e){err=e;console.error(e)}}}
+  catch(e){err=e;console.error(e)}
+  busy=false;status(err?`未送信 ${queue.length}件。${reason(err)}`:`クラウドへ送りました（${n}件）。`);
+  if(!err&&queue.length)flush()}
+$('resend').onclick=flush;addEventListener('online',flush);
+
+/* ================= 設定 ================= */
+const zipOf=()=>$('zip').value.normalize('NFKC').replace(/\D/g,'');
+function lookup(z){for(const[c,[n,l]]of Object.entries(window.TOKYO_ZIP))if(l.includes(z))return{area:c,name:n};return null}
+function checkZip(){const z=zipOf(),a=z.length===7?lookup(z):null;$('z-msg').textContent=z.length<7?'':a?a.name:'東京都の町域の番号として見つかりません。会社やビル専用の番号は使えません。';$('s-ok').disabled=!a;return a}
+function openSet(){$('zip').value=home?.zip||'';$('mode').value=home?.mode||'test3';checkZip();$('dlg').showModal()}
+$('zip').oninput=checkZip;$('set').onclick=openSet;
+$('form').onsubmit=e=>{const a=checkZip();if(!a)return e.preventDefault();home={zip:zipOf(),area:a.area,name:a.name,mode:$('mode').value};store.set('lamp1.home',home);hello()};
+function hello(){if(!on)say(home?`${home.name}で登録しています。装置の電源を入れて、「装置とつなぐ」を押してください。`:'最初に「設定」で郵便番号を登録してください。')}
+
+const ro=new ResizeObserver(draw);ro.observe($('chart'));show();hello();flush();if(!home)openSet();
+}
+</script></body></html>
